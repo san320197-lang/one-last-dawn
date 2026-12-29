@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>One Last Dawn</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{position:fixed;left:50%;top:50%;overflow:hidden;background:#000}
+#stage::before{content:"";position:absolute;inset:0;background:
+  radial-gradient(ellipse 70% 45% at 50% 108%,rgba(70,8,12,.22),transparent 70%),
+  radial-gradient(ellipse 55% 60% at 50% 46%,rgba(38,40,46,.20),transparent 72%)}
+.scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;mix-blend-mode:screen;pointer-events:none}
+/* Trims the empty black border around the studio logo */
+.crop{width:36%;aspect-ratio:850/620;overflow:hidden}
+.crop img{display:block;width:196.7%;margin:-18.8% 0 0 -48.8%}
+#signature{margin-top:2.5%;font-family:"Dancing Script","Snell Roundhand","Segoe Script",cursive;color:#c9c6c2;letter-spacing:.06em}
+#gameLogo{width:74%}
+#start{position:absolute;inset:0;z-index:2;width:100%;border:0;background:#000;color:#8d8a87;font-family:Georgia,serif;letter-spacing:.25em;cursor:pointer}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main id="stage">
+  <section class="scene" id="studio">
+    <div class="crop"><img id="studioLogo" alt="ATHAR STUDIOS"></div>
+    <div id="signature">n.bekkai</div>
+  </section>
+  <section class="scene" id="game">
+    <img id="gameLogo" alt="One Last Dawn">
+  </section>
+  <button id="start" type="button">Tap to begin</button>
+</main>
+<input id="picker" type="file" accept="image/*" hidden>
+
+<script>
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+  var stage=$('stage'), start=$('start'), picker=$('picker'), playing=false;
+
+  // Timing in milliseconds
+  var TIMING = {
+    lead:900, gap:1100,
+    studio:{fadeIn:2400, hold:2600, fadeOut:2000},
+    game:{fadeIn:3000, hold:3800, fadeOut:2400}
+  };
+
+  // Logo images
+  var logos = [
+    {img:$('studioLogo'), src:'studio.png', name:'studio logo', ok:false},
+    {img:$('gameLogo'), src:'game.png', name:'game logo', ok:false}
+  ];
+
+  function missing(){
+    return logos.filter(function(l){ return !l.ok; })[0];
+  }
+  function label(){
+    var m = missing();
+    start.textContent = m ? 'Select ' + m.name : 'Tap to begin';
+  }
+  logos.forEach(function(l){
+    l.img.onload = function(){ l.ok=true; label(); };
+    l.img.onerror = function(){ l.ok=false; label(); };
+    l.img.src = l.src;
+  });
+
+  picker.onchange = function(){
+    var m = missing();
+    if(m && picker.files[0]) m.img.src = URL.createObjectURL(picker.files[0]);
+    picker.value = '';
+  };
+
+  // Exact 16:9 landscape frame, even when the phone is upright
+  function fit(){
+    var w=window.innerWidth, h=window.innerHeight, portrait=h>w;
+    var long=portrait?h:w, short=portrait?w:h;
+    var sw=Math.min(long, short*16/9);
+    stage.style.width = sw+'px';
+    stage.style.height = (sw*9/16)+'px';
+    stage.style.transform = 'translate(-50%,-50%)' + (portrait?' rotate(90deg)':'');
+    $('signature').style.fontSize = (sw*.034)+'px';
+    start.style.fontSize = Math.max(12, sw*.019)+'px';
+  }
+  window.addEventListener('resize', fit);
+  fit();
+
+  function show(el, t, done){
+    var total = t.fadeIn + t.hold + t.fadeOut;
+    el.animate([
+      {opacity:0, offset:0, easing:'ease-in-out'},
+      {opacity:1, offset:t.fadeIn/total},
+      {opacity:1, offset:(t.fadeIn+t.hold)/total, easing:'ease-in-out'},
+      {opacity:0, offset:1}
+    ], {duration:total}).onfinish = done;
+  }
+
+  function goLandscape(){
+    var el=document.documentElement;
+    var req=el.requestFullscreen || el.webkitRequestFullscreen;
+    if(!req) return;
+    var p=req.call(el);
+    if(p && p.then) p.then(function(){
+      if(screen.orientation && screen.orientation.lock)
+        screen.orientation.lock('landscape').catch(function(){});
+    }).catch(function(){});
+  }
+
+  function play(){
+    if(playing) return;
+    playing=true;
+    start.hidden=true;
+    goLandscape();
+    setTimeout(function(){
+      show($('studio'), TIMING.studio, function(){
+        setTimeout(function(){
+          show($('game'), TIMING.game, function(){
+            playing=false;
+            // Start your main menu from here later
+            document.dispatchEvent(new Event('introfinished'));
+          });
+        }, TIMING.gap);
+      });
+    }, TIMING.lead);
+  }
+
+  start.addEventListener('click', function(e){
+    e.stopPropagation();
+    if(missing()) picker.click(); else play();
+  });
+  // Tap after the intro to replay it
+  stage.addEventListener('click', function(){ if(start.hidden) play(); });
+})();
+</script>
+</body>
+</html>
