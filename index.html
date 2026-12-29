@@ -266,3 +266,50 @@ dev.onclick=function(){dev.hidden=true};
   };
 })();
 </script>
+<style>
+#wake{position:absolute;inset:0;z-index:2;background:#000;overflow:hidden;opacity:0;transition:opacity 2s ease}
+#wake img{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+</style>
+<script>
+(function(){
+  var wake=document.createElement('div');
+  wake.id='wake';
+  wake.hidden=true;
+  var imgs=[1,2,3,4].map(function(n){
+    var i=new Image();
+    i.alt='';
+    i.onerror=function(){ alert('تأكد من رفع الصورة باسم wake'+n+'.jpg'); };
+    i.src='wake'+n+'.jpg';
+    wake.appendChild(i);
+    return i;
+  });
+  document.getElementById('stage').appendChild(wake);
+
+  function set(n,opacity,seconds){
+    imgs[n].style.transition='opacity '+seconds+'s ease';
+    imgs[n].style.opacity=opacity;
+  }
+  function at(seconds,action){ setTimeout(action,seconds*1000); }
+
+  document.addEventListener('levelstart',function(){
+    wake.hidden=false;
+    imgs[0].style.opacity=1;
+    wake.offsetWidth;
+    wake.style.opacity=1;
+    // اقتراب بطيء للكاميرا
+    wake.animate([{transform:'scale(1)'},{transform:'scale(1.05)'}],
+      {duration:15000,fill:'forwards'});
+
+    at(3.5,function(){ set(1,1,0.9); });   // يحاول فتح عينيه
+    at(4.8,function(){ set(1,0,0.3); });   // يغلقهما
+    at(5.8,function(){ set(1,1,0.5); });
+    at(6.6,function(){ set(1,0,0.15); });  // رمشة
+    at(7.0,function(){ set(1,1,0.4); });
+    at(9.0,function(){ set(2,1,0.7); });   // ينظر جانباً
+    at(12,function(){ set(3,1,1.2); });    // يدير رأسه
+    at(15,function(){
+      document.dispatchEvent(new Event('wakeend'));
+    });
+  });
+})();
+</script>
