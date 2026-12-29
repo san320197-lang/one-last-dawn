@@ -267,49 +267,89 @@ dev.onclick=function(){dev.hidden=true};
 })();
 </script>
 <style>
-#wake{position:absolute;inset:0;z-index:2;background:#000;overflow:hidden;opacity:0;transition:opacity 2s ease}
-#wake img{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#wake{position:absolute;inset:0;z-index:2;background:#000;overflow:hidden}
+#wake svg,#wake .full{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+#wake .bar{position:absolute;left:0;width:100%;height:12.2%;background:#000}
 </style>
 <script>
 (function(){
   var wake=document.createElement('div');
   wake.id='wake';
   wake.hidden=true;
-  var imgs=[1,2,3,4].map(function(n){
-    var i=new Image();
-    i.alt='';
-    i.onerror=function(){ alert('تأكد من رفع الصورة باسم wake'+n+'.jpg'); };
-    i.src='wake'+n+'.jpg';
-    wake.appendChild(i);
-    return i;
-  });
+  function pic(n,extra){
+    return '<image href="'+n+'.jpg" width="1344" height="756" '+(extra||'')+'/>';
+  }
+  wake.innerHTML=
+    '<svg viewBox="0 0 1344 756">'+
+    '<defs><filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="4"/></filter>'+
+    '<mask id="eyes" maskUnits="userSpaceOnUse" x="0" y="0" width="1344" height="756">'+
+    '<g fill="#fff" filter="url(#soft)">'+
+    '<ellipse cx="712" cy="313" rx="50" ry="0" transform="rotate(42 712 313)"/>'+
+    '<ellipse cx="814" cy="428" rx="46" ry="0" transform="rotate(42 814 428)"/>'+
+    '</g></mask></defs>'+
+    '<g id="head">'+pic('wake1')+
+    '<g mask="url(#eyes)">'+pic('wake2')+pic('wake3','id="side" opacity="0"')+'</g></g>'+
+    pic('wake4','id="turn" opacity="0"')+
+    '</svg>'+
+    '<img class="full" id="sit" src="sit.jpg" alt="">'+
+    '<img class="full" id="room" src="room.jpg" alt="">'+
+    '<div class="bar" style="top:0"></div><div class="bar" style="bottom:0"></div>';
   document.getElementById('stage').appendChild(wake);
 
-  function set(n,opacity,seconds){
-    imgs[n].style.transition='opacity '+seconds+'s ease';
-    imgs[n].style.opacity=opacity;
+  var q=function(s){return wake.querySelector(s)};
+  var svg=q('svg'), head=q('#head'), side=q('#side'), turn=q('#turn'),
+      sit=q('#sit'), room=q('#room'), lids=wake.querySelectorAll('ellipse');
+
+  // [الثانية ، مقدار فتح العين]
+  var blink=[[0,0],[3,0],[4,.35],[4.7,0],[5.6,0],[6.6,.7],[7.1,.65],[7.22,0],
+             [7.55,1],[9.6,1],[9.71,0],[9.95,1],[13,1],[13.1,0],[13.4,1],[40,1]];
+
+  function ease(x){x=Math.max(0,Math.min(1,x));return x*x*(3-2*x)}
+  function ramp(t,a,b){return ease((t-a)/(b-a))}
+  function openness(t){
+    for(var i=1;i<blink.length;i++){
+      var a=blink[i-1],b=blink[i];
+      if(t<b[0]) return a[1]+(b[1]-a[1])*ramp(t,a[0],b[0]);
+    }
+    return 1;
   }
-  function at(seconds,action){ setTimeout(action,seconds*1000); }
+
+  var start;
+  function frame(ms){
+    if(!start)start=ms;
+    var t=(ms-start)/1000;
+
+    var o=openness(t);
+    lids[0].setAttribute('ry',27*o);
+    lids[1].setAttribute('ry',25*o);
+
+    side.setAttribute('opacity',ramp(t,8.4,8.65));
+
+    // دوران الرأس مع ضبابية حركة خفيفة
+    var k=ramp(t,11,12.4);
+    head.setAttribute('transform','translate('+45*k+' '+10*k+')');
+    turn.setAttribute('transform','translate('+(-45*(1-k))+' '+(-10*(1-k))+')');
+    turn.setAttribute('opacity',ramp(k,.25,.75));
+    svg.style.filter='blur('+(Math.sin(Math.PI*k)*3)+'px)';
+
+    // تنفس
+    svg.style.transform='scale('+(1.03+.006*Math.sin(t*1.5))+')';
+    svg.style.opacity=ramp(t,0,2)*(1-ramp(t,14.5,16));
+
+    // الجلوس ثم الاقتراب من النافذة
+    var z=1+2*ramp(t,19,31);
+    sit.style.transformOrigin=room.style.transformOrigin='50% 45.6%';
+    sit.style.transform=room.style.transform='scale('+z+')';
+    sit.style.opacity=ramp(t,16.3,18.3)*(1-ramp(t,23.5,25.5));
+    room.style.opacity=ramp(t,22.5,24.5);
+
+    if(t<31) requestAnimationFrame(frame);
+    else document.dispatchEvent(new Event('roomready'));
+  }
 
   document.addEventListener('levelstart',function(){
     wake.hidden=false;
-    imgs[0].style.opacity=1;
-    wake.offsetWidth;
-    wake.style.opacity=1;
-    // اقتراب بطيء للكاميرا
-    wake.animate([{transform:'scale(1)'},{transform:'scale(1.05)'}],
-      {duration:15000,fill:'forwards'});
-
-    at(3.5,function(){ set(1,1,0.9); });   // يحاول فتح عينيه
-    at(4.8,function(){ set(1,0,0.3); });   // يغلقهما
-    at(5.8,function(){ set(1,1,0.5); });
-    at(6.6,function(){ set(1,0,0.15); });  // رمشة
-    at(7.0,function(){ set(1,1,0.4); });
-    at(9.0,function(){ set(2,1,0.7); });   // ينظر جانباً
-    at(12,function(){ set(3,1,1.2); });    // يدير رأسه
-    at(15,function(){
-      document.dispatchEvent(new Event('wakeend'));
-    });
+    requestAnimationFrame(frame);
   });
 })();
-</script>
+    </script>
