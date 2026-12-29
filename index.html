@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ar">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -9,128 +9,219 @@
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 #stage{position:fixed;left:50%;top:50%;overflow:hidden;background:#000}
-#stage::before{content:"";position:absolute;inset:0;background:
-  radial-gradient(ellipse 70% 45% at 50% 108%,rgba(70,8,12,.22),transparent 70%),
-  radial-gradient(ellipse 55% 60% at 50% 46%,rgba(38,40,46,.20),transparent 72%)}
 .scene{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;mix-blend-mode:screen;pointer-events:none}
-/* Trims the empty black border around the studio logo */
 .crop{width:36%;aspect-ratio:850/620;overflow:hidden}
 .crop img{display:block;width:196.7%;margin:-18.8% 0 0 -48.8%}
-#signature{margin-top:2.5%;font-family:"Dancing Script","Snell Roundhand","Segoe Script",cursive;color:#c9c6c2;letter-spacing:.06em}
+#signature{margin-top:2.5%;font-family:"Dancing Script",cursive;color:#c9c6c2;letter-spacing:.06em}
 #gameLogo{width:74%}
-#start{position:absolute;inset:0;z-index:2;width:100%;border:0;background:#000;color:#8d8a87;font-family:Georgia,serif;letter-spacing:.25em;cursor:pointer}
+#menu{position:absolute;inset:0;opacity:0;pointer-events:none;transition:opacity 2.5s ease}
+#menu.on{opacity:1;pointer-events:auto}
+#menu img,#menu canvas{position:absolute;inset:0;width:100%;height:100%}
+.btn{position:absolute;left:0;width:29%;height:7.8%;border:0;background:transparent}
+.btn:active{background:rgba(255,255,255,.3)}
+#newGame{top:31%}
+#settings{top:42.1%}
+#start{position:absolute;inset:0;z-index:2;width:100%;border:0;background:#000;color:#8d8a87;font-family:Georgia,serif;letter-spacing:.2em;cursor:pointer}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
 <main id="stage">
+  <section id="menu">
+    <img id="menuImg" alt="">
+    <canvas id="scene" width="1344" height="756"></canvas>
+    <canvas id="leaves" width="1344" height="756"></canvas>
+    <button class="btn" id="newGame" aria-label="لعبة جديدة"></button>
+    <button class="btn" id="settings" aria-label="الإعدادات"></button>
+  </section>
   <section class="scene" id="studio">
     <div class="crop"><img id="studioLogo" alt="ATHAR STUDIOS"></div>
     <div id="signature">n.bekkai</div>
   </section>
-  <section class="scene" id="game">
-    <img id="gameLogo" alt="One Last Dawn">
-  </section>
+  <section class="scene" id="game"><img id="gameLogo" alt="One Last Dawn"></section>
   <button id="start" type="button">Tap to begin</button>
 </main>
 <input id="picker" type="file" accept="image/*" hidden>
 
 <script>
 (function(){
-  var $ = function(id){ return document.getElementById(id); };
-  var stage=$('stage'), start=$('start'), picker=$('picker'), playing=false;
+var $=function(id){return document.getElementById(id)};
+var stage=$('stage'), start=$('start'), picker=$('picker');
 
-  // Timing in milliseconds
-  var TIMING = {
-    lead:900, gap:1100,
-    studio:{fadeIn:2400, hold:2600, fadeOut:2000},
-    game:{fadeIn:3000, hold:3800, fadeOut:2400}
+/* ---------- تحميل الصور ---------- */
+var files=[
+  {img:$('studioLogo'), src:'studio.png'},
+  {img:$('gameLogo'), src:'game.png'},
+  {img:$('menuImg'), src:'menu.jpg'}
+];
+function missing(){return files.filter(function(f){return !f.ok})[0]}
+function label(){var m=missing();start.textContent=m?'Select '+m.src:'Tap to begin'}
+files.forEach(function(f){
+  f.img.onload=function(){f.ok=true;label()};
+  f.img.onerror=function(){f.ok=false;label()};
+  f.img.src=f.src;
+});
+picker.onchange=function(){
+  var m=missing();
+  if(m&&picker.files[0]) m.img.src=URL.createObjectURL(picker.files[0]);
+  picker.value='';
+};
+
+/* ---------- إطار 16:9 أفقي ---------- */
+function fit(){
+  var w=innerWidth,h=innerHeight,p=h>w,L=p?h:w,S=p?w:h,sw=Math.min(L,S*16/9);
+  stage.style.width=sw+'px';
+  stage.style.height=sw*9/16+'px';
+  stage.style.transform='translate(-50%,-50%)'+(p?' rotate(90deg)':'');
+  $('signature').style.fontSize=sw*.034+'px';
+  start.style.fontSize=Math.max(12,sw*.019)+'px';
+}
+addEventListener('resize',fit);fit();
+
+/* ---------- المقدمة ---------- */
+function show(el,a,b,c,done){
+  var t=a+b+c;
+  el.animate([
+    {opacity:0,offset:0},
+    {opacity:1,offset:a/t},
+    {opacity:1,offset:(a+b)/t},
+    {opacity:0,offset:1}
+  ],{duration:t,easing:'linear'}).onfinish=done;
+}
+function goLandscape(){
+  var el=document.documentElement,r=el.requestFullscreen||el.webkitRequestFullscreen;
+  if(!r)return;
+  var p=r.call(el);
+  if(p&&p.then)p.then(function(){
+    if(screen.orientation&&screen.orientation.lock)
+      screen.orientation.lock('landscape').catch(function(){});
+  }).catch(function(){});
+}
+start.onclick=function(){
+  if(missing()){picker.click();return}
+  start.hidden=true;
+  goLandscape();
+  setTimeout(function(){
+    show($('studio'),2400,2600,2000,function(){
+      setTimeout(function(){
+        show($('game'),3000,3800,2400,openMenu);
+      },1100);
+    });
+  },900);
+};
+
+/* ---------- الشاشة الرئيسية الحية ---------- */
+var scene=$('scene'), lc=$('leaves').getContext('2d');
+var gl=scene.getContext('webgl'), uTime, uOff;
+
+function setupGL(){
+  if(!gl)throw 0;
+  function sh(type,src){
+    var s=gl.createShader(type);
+    gl.shaderSource(s,src);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw 0;
+    return s;
+  }
+  var pr=gl.createProgram();
+  gl.attachShader(pr,sh(gl.VERTEX_SHADER,
+    'attribute vec2 a;varying vec2 v;void main(){v=vec2(a.x+1.,1.-a.y)*.5;gl_Position=vec4(a,0.,1.);}'));
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,[
+    '#ifdef GL_FRAGMENT_PRECISION_HIGH',
+    'precision highp float;',
+    '#else',
+    'precision mediump float;',
+    '#endif',
+    'varying vec2 v;uniform sampler2D img;uniform float t,off;',
+    'void main(){',
+    ' vec2 size=vec2(1344.,756.),p=v*size;',
+    /* تحريك الأغصان: يزداد كلما ابتعدنا عن الجذع */
+    ' float w=smoothstep(40.,300.,distance(p,vec2(1250.,230.)))*smoothstep(860.,940.,p.x)*(1.-smoothstep(240.,310.,p.y));',
+    ' vec2 d=vec2(3.5*sin(t*1.1+p.y*.018)+1.2*sin(t*2.3+p.x*.04),2.2*sin(t*1.4+p.x*.012))*w;',
+    ' vec3 c=texture2D(img,(p+d)/size).rgb;',
+    /* إطفاء ضوء العين السليمة */
+    ' float eye=1.-smoothstep(18.,36.,distance(p,vec2(1120.,384.)));',
+    ' c=mix(c,vec3(.075,.055,.04),eye*off);',
+    ' gl_FragColor=vec4(c,1.);',
+    '}'].join('\n')));
+  gl.linkProgram(pr);gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  var a=gl.getAttribLocation(pr,'a');
+  gl.enableVertexAttribArray(a);
+  gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+  gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+  [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T].forEach(function(k){gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE)});
+  [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER].forEach(function(k){gl.texParameteri(gl.TEXTURE_2D,k,gl.LINEAR)});
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,$('menuImg'));
+  uTime=gl.getUniformLocation(pr,'t');
+  uOff=gl.getUniformLocation(pr,'off');
+}
+
+/* ---------- أوراق متساقطة ---------- */
+function newLeaf(anyHeight){
+  return {
+    x:900+Math.random()*420,
+    y:anyHeight?Math.random()*700:40+Math.random()*180,
+    speed:22+Math.random()*30,
+    drift:8+Math.random()*22,
+    phase:Math.random()*6.28,
+    size:7+Math.random()*7,
+    floor:600+Math.random()*150
   };
+}
+var leaves=[];
+for(var i=0;i<30;i++)leaves.push(newLeaf(true));
 
-  // Logo images
-  var logos = [
-    {img:$('studioLogo'), src:'studio.png', name:'studio logo', ok:false},
-    {img:$('gameLogo'), src:'game.png', name:'game logo', ok:false}
-  ];
+function drawLeaf(l,t){
+  lc.save();
+  lc.translate(l.x,l.y);
+  lc.rotate(Math.sin(t*1.8+l.phase)*1.2);
+  lc.globalAlpha=Math.max(0,Math.min(1,(l.floor-l.y)/50));
+  var s=l.size;
+  lc.strokeStyle='#7d6a32';lc.fillStyle='#93823a';
+  lc.beginPath();lc.moveTo(-s,0);lc.lineTo(s,0);lc.stroke();
+  for(var k=-1;k<=1;k++){
+    [-1,1].forEach(function(side){
+      lc.beginPath();
+      lc.ellipse(k*s*.55+s*.2,side*s*.25,s*.34,s*.12,side*.7,0,6.28);
+      lc.fill();
+    });
+  }
+  lc.restore();
+}
 
-  function missing(){
-    return logos.filter(function(l){ return !l.ok; })[0];
+/* ---------- حلقة الحركة ---------- */
+// وميض العين: منطفئة بين هذه الأوقات (بالثواني) وتتكرر كل 6 ثوان
+function eyeOff(t){
+  var c=t%6;
+  return (c>3&&c<3.12)||(c>3.25&&c<4.3)||(c>4.4&&c<4.48)?1:0;
+}
+var last=0;
+function loop(ms){
+  var t=ms/1000, dt=Math.min(.05,t-last);last=t;
+  if(uTime){
+    gl.uniform1f(uTime,t%628.318);
+    gl.uniform1f(uOff,eyeOff(t));
+    gl.drawArrays(gl.TRIANGLE_STRIP,0,4);
   }
-  function label(){
-    var m = missing();
-    start.textContent = m ? 'Select ' + m.name : 'Tap to begin';
-  }
-  logos.forEach(function(l){
-    l.img.onload = function(){ l.ok=true; label(); };
-    l.img.onerror = function(){ l.ok=false; label(); };
-    l.img.src = l.src;
+  lc.clearRect(0,0,1344,756);
+  leaves.forEach(function(l,i){
+    l.y+=l.speed*dt;
+    l.x+=(Math.sin(t*1.3+l.phase)*l.drift-14)*dt;
+    if(l.y>l.floor)leaves[i]=newLeaf(false);
+    else drawLeaf(l,t);
   });
+  requestAnimationFrame(loop);
+}
+function openMenu(){
+  try{setupGL()}catch(e){scene.hidden=true}
+  requestAnimationFrame(loop);
+  $('menu').classList.add('on');
+}
 
-  picker.onchange = function(){
-    var m = missing();
-    if(m && picker.files[0]) m.img.src = URL.createObjectURL(picker.files[0]);
-    picker.value = '';
-  };
-
-  // Exact 16:9 landscape frame, even when the phone is upright
-  function fit(){
-    var w=window.innerWidth, h=window.innerHeight, portrait=h>w;
-    var long=portrait?h:w, short=portrait?w:h;
-    var sw=Math.min(long, short*16/9);
-    stage.style.width = sw+'px';
-    stage.style.height = (sw*9/16)+'px';
-    stage.style.transform = 'translate(-50%,-50%)' + (portrait?' rotate(90deg)':'');
-    $('signature').style.fontSize = (sw*.034)+'px';
-    start.style.fontSize = Math.max(12, sw*.019)+'px';
-  }
-  window.addEventListener('resize', fit);
-  fit();
-
-  function show(el, t, done){
-    var total = t.fadeIn + t.hold + t.fadeOut;
-    el.animate([
-      {opacity:0, offset:0, easing:'ease-in-out'},
-      {opacity:1, offset:t.fadeIn/total},
-      {opacity:1, offset:(t.fadeIn+t.hold)/total, easing:'ease-in-out'},
-      {opacity:0, offset:1}
-    ], {duration:total}).onfinish = done;
-  }
-
-  function goLandscape(){
-    var el=document.documentElement;
-    var req=el.requestFullscreen || el.webkitRequestFullscreen;
-    if(!req) return;
-    var p=req.call(el);
-    if(p && p.then) p.then(function(){
-      if(screen.orientation && screen.orientation.lock)
-        screen.orientation.lock('landscape').catch(function(){});
-    }).catch(function(){});
-  }
-
-  function play(){
-    if(playing) return;
-    playing=true;
-    start.hidden=true;
-    goLandscape();
-    setTimeout(function(){
-      show($('studio'), TIMING.studio, function(){
-        setTimeout(function(){
-          show($('game'), TIMING.game, function(){
-            playing=false;
-            // Start your main menu from here later
-            document.dispatchEvent(new Event('introfinished'));
-          });
-        }, TIMING.gap);
-      });
-    }, TIMING.lead);
-  }
-
-  start.addEventListener('click', function(e){
-    e.stopPropagation();
-    if(missing()) picker.click(); else play();
-  });
-  // Tap after the intro to replay it
-  stage.addEventListener('click', function(){ if(start.hidden) play(); });
+/* ---------- الأزرار (سنبرمجها لاحقاً) ---------- */
+$('newGame').onclick=function(){document.dispatchEvent(new Event('newgame'))};
+$('settings').onclick=function(){document.dispatchEvent(new Event('opensettings'))};
 })();
 </script>
 </body>
