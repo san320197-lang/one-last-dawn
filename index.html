@@ -21,7 +21,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:no
 .btn:active{background:rgba(255,255,255,.3)}
 #newGame{top:31%}
 #settings{top:42.1%}
-#start{position:absolute;inset:0;z-index:2;width:100%;border:0;background:#000;color:#8d8a87;font-family:Georgia,serif;letter-spacing:.2em;cursor:pointer}
+#start,#dev{position:absolute;inset:0;width:100%;height:100%;border:0;background:#000;cursor:pointer}
+#start{z-index:2;color:#8d8a87;font-family:Georgia,serif;letter-spacing:.1em}
+#dev{z-index:3;color:#c1121f;font-family:Tahoma,sans-serif;font-weight:bold;direction:rtl}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -39,14 +41,14 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:no
     <div id="signature">n.bekkai</div>
   </section>
   <section class="scene" id="game"><img id="gameLogo" alt="One Last Dawn"></section>
-  <button id="start" type="button">Tap to begin</button>
+  <button id="start" type="button">Loading...</button>
+  <button id="dev" type="button" hidden>اللعبة قيد التطوير</button>
 </main>
-<input id="picker" type="file" accept="image/*" hidden>
 
 <script>
 (function(){
 var $=function(id){return document.getElementById(id)};
-var stage=$('stage'), start=$('start'), picker=$('picker');
+var stage=$('stage'), start=$('start'), dev=$('dev');
 
 /* ---------- تحميل الصور ---------- */
 var files=[
@@ -54,18 +56,19 @@ var files=[
   {img:$('gameLogo'), src:'game.png'},
   {img:$('menuImg'), src:'menu.jpg'}
 ];
-function missing(){return files.filter(function(f){return !f.ok})[0]}
-function label(){var m=missing();start.textContent=m?'Select '+m.src:'Tap to begin'}
-files.forEach(function(f){
+function label(){
+  var loading=files.some(function(f){return f.ok===undefined});
+  var failed=files.filter(function(f){return f.ok===false});
+  start.textContent=loading?'Loading...':
+    failed.length?'تعذر تحميل '+failed[0].src+' - اضغط للمحاولة':'Tap to begin';
+}
+function load(f,url){
+  f.ok=undefined;
   f.img.onload=function(){f.ok=true;label()};
   f.img.onerror=function(){f.ok=false;label()};
-  f.img.src=f.src;
-});
-picker.onchange=function(){
-  var m=missing();
-  if(m&&picker.files[0]) m.img.src=URL.createObjectURL(picker.files[0]);
-  picker.value='';
-};
+  f.img.src=url;
+}
+files.forEach(function(f){load(f,f.src)});
 
 /* ---------- إطار 16:9 أفقي ---------- */
 function fit(){
@@ -74,7 +77,8 @@ function fit(){
   stage.style.height=sw*9/16+'px';
   stage.style.transform='translate(-50%,-50%)'+(p?' rotate(90deg)':'');
   $('signature').style.fontSize=sw*.034+'px';
-  start.style.fontSize=Math.max(12,sw*.019)+'px';
+  start.style.fontSize=Math.max(12,sw*.022)+'px';
+  dev.style.fontSize=sw*.05+'px';
 }
 addEventListener('resize',fit);fit();
 
@@ -98,7 +102,13 @@ function goLandscape(){
   }).catch(function(){});
 }
 start.onclick=function(){
-  if(missing()){picker.click();return}
+  if(files.some(function(f){return f.ok===undefined}))return;
+  var failed=files.filter(function(f){return !f.ok});
+  if(failed.length){
+    failed.forEach(function(f){load(f,f.src+'?r='+Date.now())});
+    label();
+    return;
+  }
   start.hidden=true;
   goLandscape();
   setTimeout(function(){
@@ -134,11 +144,9 @@ function setupGL(){
     'varying vec2 v;uniform sampler2D img;uniform float t,off;',
     'void main(){',
     ' vec2 size=vec2(1344.,756.),p=v*size;',
-    /* تحريك الأغصان: يزداد كلما ابتعدنا عن الجذع */
     ' float w=smoothstep(40.,300.,distance(p,vec2(1250.,230.)))*smoothstep(860.,940.,p.x)*(1.-smoothstep(240.,310.,p.y));',
     ' vec2 d=vec2(3.5*sin(t*1.1+p.y*.018)+1.2*sin(t*2.3+p.x*.04),2.2*sin(t*1.4+p.x*.012))*w;',
     ' vec3 c=texture2D(img,(p+d)/size).rgb;',
-    /* إطفاء ضوء العين السليمة */
     ' float eye=1.-smoothstep(18.,36.,distance(p,vec2(1120.,384.)));',
     ' c=mix(c,vec3(.075,.055,.04),eye*off);',
     ' gl_FragColor=vec4(c,1.);',
@@ -173,11 +181,11 @@ var leaves=[];
 for(var i=0;i<30;i++)leaves.push(newLeaf(true));
 
 function drawLeaf(l,t){
+  var s=l.size;
   lc.save();
   lc.translate(l.x,l.y);
   lc.rotate(Math.sin(t*1.8+l.phase)*1.2);
   lc.globalAlpha=Math.max(0,Math.min(1,(l.floor-l.y)/50));
-  var s=l.size;
   lc.strokeStyle='#7d6a32';lc.fillStyle='#93823a';
   lc.beginPath();lc.moveTo(-s,0);lc.lineTo(s,0);lc.stroke();
   for(var k=-1;k<=1;k++){
@@ -191,7 +199,6 @@ function drawLeaf(l,t){
 }
 
 /* ---------- حلقة الحركة ---------- */
-// وميض العين: منطفئة بين هذه الأوقات (بالثواني) وتتكرر كل 6 ثوان
 function eyeOff(t){
   var c=t%6;
   return (c>3&&c<3.12)||(c>3.25&&c<4.3)||(c>4.4&&c<4.48)?1:0;
@@ -219,9 +226,9 @@ function openMenu(){
   $('menu').classList.add('on');
 }
 
-/* ---------- الأزرار (سنبرمجها لاحقاً) ---------- */
-$('newGame').onclick=function(){document.dispatchEvent(new Event('newgame'))};
-$('settings').onclick=function(){document.dispatchEvent(new Event('opensettings'))};
+/* ---------- الأزرار ---------- */
+$('newGame').onclick=$('settings').onclick=function(){dev.hidden=false};
+dev.onclick=function(){dev.hidden=true};
 })();
 </script>
 </body>
