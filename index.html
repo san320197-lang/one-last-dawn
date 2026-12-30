@@ -353,3 +353,66 @@ dev.onclick=function(){dev.hidden=true};
   });
 })();
 </script>
+<style>
+#opts{position:absolute;inset:0;z-index:4;background:rgba(20,12,6,.25);display:flex;align-items:center;justify-content:center;direction:rtl;font-family:Tahoma,sans-serif}
+#opts .box{width:52%;padding:1em 1.4em;border-radius:1.4em;background:rgba(35,28,20,.78);border:1px solid rgba(255,240,215,.45);color:#f3eadb;text-align:center}
+#opts h2{font-size:1.3em;margin-bottom:.5em}
+#opts .row{display:flex;justify-content:space-between;align-items:center;margin:.5em 0}
+#opts button{font:inherit;color:inherit;background:rgba(255,240,215,.14);border:1px solid rgba(255,240,215,.35);border-radius:.6em;min-width:2.2em;padding:.25em .7em}
+#opts b{display:inline-block;width:3.6em;direction:ltr}
+#opts[hidden]{display:none}
+</style>
+<script>
+(function(){
+  var stage=document.getElementById('stage');
+  var set={bright:100,sound:80,stick:50};
+  try{
+    var saved=JSON.parse(localStorage.getItem('old-settings'))||{};
+    for(var k in set) if(k in saved) set[k]=saved[k];
+  }catch(e){}
+
+  var items=[
+    ['bright','السطوع',60,140],
+    ['sound','الصوت',0,100],
+    ['stick','حساسية التحكم',10,100]
+  ];
+  var o=document.createElement('div');
+  o.id='opts';
+  o.hidden=true;
+  o.innerHTML='<div class="box"><h2>الإعدادات</h2>'+
+    items.map(function(i){
+      return '<div class="row"><span>'+i[1]+'</span><span>'+
+        '<button data-k="'+i[0]+'" data-d="-10">−</button> <b id="v-'+i[0]+'"></b> '+
+        '<button data-k="'+i[0]+'" data-d="10">+</button></span></div>';
+    }).join('')+
+    '<div class="row"><button id="full">ملء الشاشة</button><button id="back">رجوع</button></div></div>';
+  stage.appendChild(o);
+
+  function apply(){
+    items.forEach(function(i){
+      o.querySelector('#v-'+i[0]).textContent=set[i[0]]+'%';
+    });
+    stage.style.filter='brightness('+set.bright/100+')';
+    window.gameSettings=set;
+    try{localStorage.setItem('old-settings',JSON.stringify(set))}catch(e){}
+  }
+  function size(){ o.style.fontSize=stage.clientWidth*.024+'px'; }
+
+  o.onclick=function(e){
+    var b=e.target, k=b.getAttribute('data-k');
+    if(k){
+      var i=items.filter(function(x){return x[0]===k})[0];
+      set[k]=Math.min(i[3],Math.max(i[2],set[k]+Number(b.getAttribute('data-d'))));
+      apply();
+    }
+    if(b.id==='back') o.hidden=true;
+    if(b.id==='full'){
+      if(document.fullscreenElement) document.exitFullscreen();
+      else if(document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+    }
+  };
+  document.getElementById('settings').onclick=function(){ size(); o.hidden=false; };
+  window.addEventListener('resize',size);
+  apply();
+})();
+</script>
