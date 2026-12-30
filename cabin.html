@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>One Last Dawn</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-user-select:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;touch-action:none;font-family:Tahoma,sans-serif}
+#g{position:fixed;left:50%;top:50%;overflow:hidden}
+canvas{display:block}
+#up{position:absolute;left:50%;bottom:8%;transform:translateX(-50%);padding:10px 34px;border-radius:30px;border:1px solid #cbbfa8;background:rgba(0,0,0,.6);color:#f3eadb;font:18px Tahoma}
+#joy{position:absolute;width:100px;height:100px;margin:-50px;border-radius:50%;border:2px solid rgba(255,255,255,.3)}
+#dot{position:absolute;left:30px;top:30px;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.4)}
+#msg{position:absolute;top:6%;width:100%;text-align:center;color:#d9cfbd;direction:rtl}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="g">
+  <div id="msg">جار التحميل...</div>
+  <div id="joy" hidden><div id="dot"></div></div>
+  <button id="up" hidden>انهض</button>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+var $=function(i){return document.getElementById(i)};
+var g=$('g'), portrait=false, W, H;
+var set={bright:100,stick:50};
+try{Object.assign(set,JSON.parse(localStorage.getItem('old-settings')))}catch(e){}
+
+var scene=new THREE.Scene();
+var camera=new THREE.PerspectiveCamera(72,16/9,.05,50);
+camera.rotation.order='YXZ';
+var renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));
+g.insertBefore(renderer.domElement,g.firstChild);
+g.style.filter='brightness('+set.bright/100+')';
+
+function fit(){
+  portrait=innerHeight>innerWidth;
+  W=portrait?innerHeight:innerWidth;
+  H=portrait?innerWidth:innerHeight;
+  g.style.width=W+'px';g.style.height=H+'px';
+  g.style.transform='translate(-50%,-50%)'+(portrait?' rotate(90deg)':'');
+  renderer.setSize(W,H);
+  camera.aspect=W/H;camera.updateProjectionMatrix();
+}
+addEventListener('resize',fit);fit();
+
+/* ---------- الغرفة ---------- */
+var manager=new THREE.LoadingManager(), loader=new THREE.TextureLoader(manager), failed=[];
+manager.onError=function(u){failed.push(u)};
+manager.onLoad=function(){
+  if(failed.length){$('msg').textContent='صورة ناقصة: '+failed.join(' , ');return}
+  $('msg').textContent='';$('up').hidden=false;
+};
+
+// crop = [يسار, أعلى, عرض, ارتفاع] كنسبة من الصورة
+function surface(file,w,h,x,y,z,rx,ry,crop){
+  var t=loader.load(file);
+  t.minFilter=THREE.LinearFilter;t.generateMipmaps=false;
+  if(crop){
+    t.offset.set(crop[0],1-crop[1]-crop[3]);
+    t.repeat.set(crop[2],crop[3]);
+  }
+  var m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:t}));
+  m.position.set(x,y,z);
+  m.rotation.set(rx,ry,0);
+  scene.add(m);
+}
+var P=Math.PI;
+surface('cockpit.jpg',6.4,3, 0,1.5,-2.6, 0,0);
+surface('back.jpg',   6.4,3, 0,1.5, 2.6, 0,P,   [0,.122,1,.756]);
+surface('left.jpg',   5.2,3,-3.2,1.5,0,  0,P/2, [0,0,1,.94]);
+surface('room.jpg',   5.2,3, 3.2,1.5,0,  0,-P/2,[.272,.189,.454,.542]);
+surface('floor.jpg',  6.4,5.2, 0,0,0,   -P/2,0);
+surface('ceiling.jpg',6.4,5.2, 0,3,0,    P/2,0);
+
+/* ---------- اللاعب ---------- */
+var pos={x:-1.4,z:1.6}, yaw=0, pitch=0, eye=1.05;
+var rising=0, standing=false;
+var move={id:null,x:0,y:0,sx:0,sy:0}, look={id:null,x:0,y:0};
+
+$('up').onclick=function(){
+  this.hidden=true;rising=.001;
+  var el=document.documentElement;
+  if(el.requestFullscreen) el.requestFullscreen().then(function(){
+    if(screen.orientation&&screen.orientation.lock) screen.orientation.lock('landscape').catch(function(){});
+  }).catch(function(){});
+};
+
+// تحويل اللمس عند تدوير الشاشة
+function point(e){
+  return portrait?{x:e.clientY,y:innerWidth-e.clientX}:{x:e.clientX,y:e.clientY};
+}
+renderer.domElement.addEventListener('pointerdown',function(e){
+  var p=point(e);
+  if(standing&&p.x<W/2&&move.id===null){
+    move={id:e.pointerId,x:0,y:0,sx:p.x,sy:p.y};
+    $('joy').hidden=false;
+    $('joy').style.left=p.x+'px';$('joy').style.top=p.y+'px';
+  }else if(look.id===null){
+    look={id:e.pointerId,x:p.x,y:p.y};
+  }
+});
+addEventListener('pointermove',function(e){
+  var p=point(e);
+  if(e.pointerId===move.id){
+    var dx=p.x-move.sx, dy=p.y-move.sy, d=Math.hypot(dx,dy), k=d>45?45/d:1;
+    move.x=dx*k/45;move.y=dy*k/45;
+    $('dot').style.transform='translate('+move.x*40+'px,'+move.y*40+'px)';
+  }else if(e.pointerId===look.id){
+    yaw-=(p.x-look.x)*.005;
+    pitch=Math.max(-1.3,Math.min(1.3,pitch-(p.y-look.y)*.005));
+    look.x=p.x;look.y=p.y;
+  }
+});
+function release(e){
+  if(e.pointerId===move.id){
+    move={id:null,x:0,y:0};$('joy').hidden=true;$('dot').style.transform='';
+  }
+  if(e.pointerId===look.id) look.id=null;
+}
+addEventListener('pointerup',release);
+addEventListener('pointercancel',release);
+
+/* ---------- الحلقة ---------- */
+var last=0, step=0;
+function loop(ms){
+  var dt=Math.min(.05,(ms-last)/1000);last=ms;
+  if(rising&&!standing){
+    rising=Math.min(1,rising+dt/2);
+    var s=rising*rising*(3-2*rising);
+    eye=1.05+.65*s;
+    if(rising===1) standing=true;
+  }
+  var speed=(.8+set.stick/60)*dt, f=-move.y*speed, r=move.x*speed;
+  pos.x+=-Math.sin(yaw)*f+Math.cos(yaw)*r;
+  pos.z+=-Math.cos(yaw)*f-Math.sin(yaw)*r;
+  pos.x=Math.max(-2.5,Math.min(2.5,pos.x));
+  pos.z=Math.max(-1.8,Math.min(1.8,pos.z));
+  step+=Math.hypot(move.x,move.y)*dt*9;
+  var bob=Math.sin(step)*.035+Math.sin(ms/700)*.006;
+  camera.position.set(pos.x,eye+bob,pos.z);
+  camera.rotation.set(pitch,yaw,0);
+  renderer.render(scene,camera);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
