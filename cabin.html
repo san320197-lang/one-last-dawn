@@ -299,6 +299,7 @@ function startAudio(){
   var A=window.AudioContext||window.webkitAudioContext;
   if(!A)return;
   audio=new A();
+  startWind();
   load('step.mp3',function(s){sample=s});
   load('breath.mp3',function(s){play(s,.5,1,true)});
 }
@@ -645,6 +646,96 @@ act.onclick=function(){
   else if(mode==='stand') sitting=false;
 };
 
+/* ---------- الطقس: غيوم وعاصفة رملية ورياح ---------- */
+function canvasTex(w,h,draw){var t=new T.CanvasTexture(canvas(w,h,draw));t.encoding=T.sRGBEncoding;return t}
+function soft(c,x,y,rad,col,a){
+  var q=c.createRadialGradient(x,y,0,x,y,rad);
+  q.addColorStop(0,'rgba('+col+','+a+')');q.addColorStop(1,'rgba('+col+',0)');
+  c.fillStyle=q;c.fillRect(x-rad,y-rad,rad*2,rad*2);
+}
+/* غيوم ذات حجم: كتل متراكمة، أعلاها بنفسجي وأسفلها مضاء بالشمس */
+var cloudTex=[0,1,2].map(function(){
+  return canvasTex(512,256,function(c){
+    for(var i=0;i<90;i++){
+      var u=Math.random()*2-1, x=256+u*185, rad=18+Math.random()*44*(1-Math.abs(u)*.6);
+      var y=165-Math.random()*95*(1-u*u);
+      soft(c,x,y,rad,'96,62,104',.55);
+      soft(c,x,y+rad*.35,rad*.7,y>130?'255,166,104':'205,112,128',.45);
+      soft(c,x+rad*.15,y-rad*.3,rad*.45,'150,100,138',.3);
+    }
+  });
+});
+var clouds=[];
+for(var i=0;i<22;i++){
+  var sm=new T.SpriteMaterial({map:cloudTex[i%3],transparent:true,depthWrite:false,fog:false});
+  var sp=new T.Sprite(sm), z=-90-Math.random()*80, w=45+Math.random()*55;
+  sp.position.set(Math.random()*360-180,20+Math.random()*48,z);
+  sp.scale.set(w,w*.45,1);scene.add(sp);clouds.push(sp);
+}
+/* ستائر رمل خارج النوافذ */
+var veil=canvasTex(512,256,function(c){
+  for(var i=0;i<260;i++){
+    var x=Math.random()*512, y=40+Math.random()*190, rad=12+Math.random()*34;
+    [-512,0,512].forEach(function(o){soft(c,x+o,y,rad,'214,152,104',.16)});
+  }
+  for(i=0;i<1600;i++){
+    c.fillStyle='rgba(255,220,170,'+Math.random()*.5+')';
+    c.fillRect(Math.random()*512,Math.random()*256,3+Math.random()*9,1);
+  }
+});
+veil.wrapS=T.RepeatWrapping;
+var veils=[[0,-8,40,7,1],[0,-13,60,10,.9],[0,-24,110,16,.8],[8.15,.2,4,5,.6]].map(function(q){
+  var t=veil.clone();t.needsUpdate=true;t.repeat.x=q[2]/16;
+  var m=new T.Mesh(new T.PlaneGeometry(q[2],q[3]),new T.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,fog:false,side:T.DoubleSide}));
+  m.position.set(q[0],q[3]/2-.8,q[1]);scene.add(m);
+  return {t:t,m:m.material,power:q[4],speed:.25+Math.random()*.25};
+});
+/* حبيبات رمل سريعة */
+var GN=700, grains=new Float32Array(GN*3), gg=new T.BufferGeometry();
+for(i=0;i<GN;i++){grains[i*3]=Math.random()*40-18;grains[i*3+1]=Math.random()*5-.5;grains[i*3+2]=-7-Math.random()*16}
+gg.setAttribute('position',new T.BufferAttribute(grains,3));
+var gm=new T.PointsMaterial({color:0xffcf98,size:.055,transparent:true,depthWrite:false});
+var flying=new T.Points(gg,gm);flying.frustumCulled=false;scene.add(flying);
+
+/* صوت رياح مكتوم من داخل السفينة */
+var wind;
+function startWind(){
+  if(!audio||wind||!set.sound)return;
+  var len=audio.sampleRate*6, buf=audio.createBuffer(1,len,audio.sampleRate), d=buf.getChannelData(0), v=0;
+  for(var i=0;i<len;i++){v=(v+(Math.random()*2-1)*.02)/1.02;d[i]=v*3.5}
+  /* دمج النهاية مع البداية حتى لا يُسمع انقطاع */
+  var f=audio.sampleRate/2|0;
+  for(i=0;i<f;i++){var a=i/f;d[i]=d[i]*a+d[len-f+i]*(1-a)}
+  var src=audio.createBufferSource(), low=audio.createBiquadFilter(), gain=audio.createGain();
+  src.buffer=buf;src.loop=true;src.loopEnd=(len-f)/audio.sampleRate;
+  low.type='lowpass';low.frequency.value=220;gain.gain.value=0;
+  src.connect(low);low.connect(gain);gain.connect(audio.destination);src.start();
+  wind={low:low,gain:gain};
+}
+var calm=new T.Color(0xffffff), dusty=new T.Color(0xc99270);
+function weather(sec,dt){
+  var k=clamp(.55+.45*Math.sin(sec*.11)+.2*Math.sin(sec*.37),.08,1);
+  clouds.forEach(function(c){
+    c.position.x+=dt*(.5+k*1.5);if(c.position.x>200)c.position.x=-200;
+    c.material.opacity=1-k*.55;
+  });
+  veils.forEach(function(q){q.t.offset.x-=dt*q.speed*(.4+k*1.6);q.m.opacity=clamp(k*q.power,0,1)});
+  for(var i=0;i<GN;i++){
+    var j=i*3;
+    grains[j]+=dt*(4+k*14+(i%7));
+    grains[j+1]+=Math.sin(sec*3+i)*dt*.4;
+    if(grains[j]>22){grains[j]=-18;grains[j+1]=Math.random()*5-.5}
+  }
+  gg.attributes.position.needsUpdate=true;gm.opacity=.25+k*.7;
+  scene.fog.near=14-k*4;scene.fog.far=170-k*130;
+  if(sky) sky.material.color.copy(calm).lerp(dusty,k*.8);
+  if(wind){
+    /* الصوت أعلى وأوضح قليلاً عند فتح المخرج */
+    wind.gain.gain.value=(.25+k*.75)*set.sound/100*(1+hatch.t*.8);
+    wind.low.frequency.value=150+k*170+hatch.t*900;
+  }
+}
+
 var last=0,step=0,beat=0,slow=0,frames=0;
 function loop(ms){
   requestAnimationFrame(loop);
@@ -694,6 +785,7 @@ function loop(ms){
   redraw+=dt;
   if(redraw>.7&&pos.x>2){redraw=0;drawScreens()}
   sand.position.x=(ms/250%20)-10;
+  weather(ms/1000,dt);
   renderer.render(scene,camera);
 }
 })();
