@@ -25,15 +25,15 @@ canvas{display:block;width:100%!important;height:100%!important}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 (function(){
-var T=THREE, P=Math.PI;
+var T=THREE, P=Math.PI, FRONT=-3.8;
 var $=function(i){return document.getElementById(i)};
 var g=$('g'), portrait, W, H;
-var set={bright:100,stick:50};
+var set={bright:100,stick:50,sound:80};
 try{Object.assign(set,JSON.parse(localStorage.getItem('old-settings')))}catch(e){}
 
 var scene=new T.Scene();
-scene.fog=new T.Fog(0xd9bd93,10,140);
-var camera=new T.PerspectiveCamera(70,1.77,.05,400);
+scene.fog=new T.Fog(0xd9bd93,12,140);
+var camera=new T.PerspectiveCamera(64,1.77,.05,400);
 camera.rotation.order='YXZ';
 var renderer=new T.WebGLRenderer({antialias:false,powerPreference:'high-performance'});
 renderer.setPixelRatio(Math.min(devicePixelRatio,1.1));
@@ -54,7 +54,7 @@ function fit(){
 }
 addEventListener('resize',fit);fit();
 
-var names=['room','left','back','floor','ceiling'], img={}, count=names.length;
+var names=['room','left','back','floor','ceiling','bed'], img={}, count=names.length;
 names.forEach(function(n){
   var i=new Image();
   i.onload=function(){img[n]=i;if(--count===0)build()};
@@ -79,14 +79,19 @@ function normalMap(source,strength){
   x.putImageData(d,0,0);
   return new T.CanvasTexture(c);
 }
-function photo(source){
+function photo(source,strength){
   var t=new T.Texture(source);
   t.encoding=T.sRGBEncoding;t.minFilter=T.LinearFilter;t.generateMipmaps=false;t.needsUpdate=true;
-  return new T.MeshStandardMaterial({map:t,normalMap:normalMap(source,2),roughness:.7,metalness:.15});
+  return new T.MeshStandardMaterial({map:t,normalMap:normalMap(source,strength||2),roughness:.75,metalness:.12});
 }
-// قص جزء من صورة
-function cut(source,x,y,w,h){
-  return photo(canvas(w,h,function(c){c.drawImage(source,x,y,w,h,0,0,w,h)}));
+// قص من صورة السرير مع إزالة بقايا اللون الأخضر
+function cut(x,y,w,h){
+  return photo(canvas(w,h,function(c){
+    c.drawImage(img.bed,x,y,w,h,0,0,w,h);
+    var d=c.getImageData(0,0,w,h),a=d.data;
+    for(var i=0;i<a.length;i+=4) if(a[i+1]>a[i]*1.25&&a[i+1]>a[i+2]*1.25){a[i]=75;a[i+1]=78;a[i+2]=72}
+    c.putImageData(d,0,0);
+  }),3);
 }
 function mat(color){return new T.MeshStandardMaterial({color:color,roughness:.8,metalness:.2})}
 function add(mesh,x,y,z){
@@ -105,72 +110,106 @@ function noise(x,y){
   return (r(i,j)*(1-f)+r(i+1,j)*f)*(1-k)+(r(i,j+1)*(1-f)+r(i+1,j+1)*f)*k;
 }
 
+/* ---------- السقف بفتحة غائرة ---------- */
+function ceiling(){
+  var m=photo(img.ceiling), depth=6.2, mid=(FRONT+2.4)/2;
+  function X(u){return (u-.5)*5.2}
+  function Z(v){return mid+(.5-v)*depth}
+  function part(u0,u1,v0,v1,y){
+    panel(m,(u1-u0)*5.2,(v1-v0)*depth,X((u0+u1)/2),y,Z((v0+v1)/2),P/2,0,u0,u1,v0,v1);
+  }
+  var a=.32,b=.68,c=.258,d=.744,y=3.24;
+  part(0,1,0,c,3);part(0,1,d,1,3);part(0,a,c,d,3);part(b,1,c,d,3);
+  part(a,b,c,d,y);
+  var side=new T.MeshStandardMaterial({color:0x3b352d,roughness:.7,metalness:.4,side:T.DoubleSide});
+  var zc=(Z(c)+Z(d))/2, len=Z(c)-Z(d), wid=X(b)-X(a);
+  panel(side,len,.24,X(a),3.12,zc,0,P/2,0,1,0,1);
+  panel(side,len,.24,X(b),3.12,zc,0,-P/2,0,1,0,1);
+  panel(side,wid,.24,0,3.12,Z(c),0,P,0,1,0,1);
+  panel(side,wid,.24,0,3.12,Z(d),0,0,0,1,0,1);
+  var glow=new T.PointLight(0xffe2b8,.35,3);glow.position.set(0,3.05,zc);scene.add(glow);
+}
+
+/* ---------- السرير ---------- */
+function bed(bx,bz){
+  var drawers=cut(785,243,450,57), end=cut(857,612,300,96),
+      cloth=cut(905,515,200,66), linen=cut(955,465,105,30), steel=mat(0x50544e);
+  cloth.side=T.DoubleSide;
+  box(2.15,.34,.94,[end,end,steel,steel,steel,drawers],bx,.21,bz);
+  box(.12,.62,1,end,bx-1.12,.45,bz);
+  box(.13,.1,.8,steel,bx-1.12,.81,bz);
+  box(.11,.3,1,end,bx+1.11,.29,bz);
+  box(2.08,.14,.88,linen,bx,.45,bz);
+  // بطانية مجعدة تتدلى من الجانبين
+  var geo=new T.PlaneGeometry(1.4,1.36,36,36);geo.rotateX(-P/2);
+  var v=geo.attributes.position;
+  for(var i=0;i<v.count;i++){
+    var x=v.getX(i), z=v.getZ(i), y=0, out=Math.abs(z)-.46;
+    if(out>0){y=-out*.95;z=Math.sign(z)*(.465+out*.12+noise(x*9,z*3)*.035)}
+    y+=noise(x*5+3,z*7)*.05+noise(x*14,z*4)*.02;
+    v.setXYZ(i,x,y,z);
+  }
+  geo.computeVertexNormals();
+  add(new T.Mesh(geo,cloth),bx+.33,.535,bz);
+  var pg=new T.BoxGeometry(.44,.15,.6,12,4,16), q=pg.attributes.position;
+  for(var j=0;j<q.count;j++){
+    var fx=q.getX(j)/.22, fz=q.getZ(j)/.3;
+    var puff=Math.sqrt(Math.max(.04,(1-.95*Math.pow(fx,4))*(1-.95*Math.pow(fz,4))));
+    q.setY(j,q.getY(j)*puff+noise(fx*3,fz*3)*.012);
+  }
+  pg.computeVertexNormals();
+  add(new T.Mesh(pg,linen),bx-.75,.6,bz);
+}
+
 var sky, sand, dust;
 function build(){
-  /* الجدران */
-  var room=photo(img.room), side=photo(img.left);
+  var room=photo(img.room), side=photo(img.left), deep=2.4-FRONT, mid=(FRONT+2.4)/2;
   function piece(a,b,c,d){
-    panel(room,(c-a)/610*5.2,(d-b)/410*3,((a+c)/2-365)/610*5.2-2.6,(553-(b+d)/2)/410*3,-2.4,
+    panel(room,(c-a)/610*5.2,(d-b)/410*3,((a+c)/2-365)/610*5.2-2.6,(553-(b+d)/2)/410*3,FRONT,
       0,0,a/1344,c/1344,b/756,d/756);
   }
   piece(365,143,975,241);piece(365,446,975,553);piece(365,241,490,446);piece(853,241,975,446);
   panel(photo(img.back),5.2,3,0,1.5,2.4,0,P,.045,.89,.122,.878);
-  panel(side,4.8,3,-2.6,1.5,0,0,P/2,0,1,0,.94);
-  panel(side,4.8,3,2.6,1.5,0,0,-P/2,0,1,0,.94);
-  panel(photo(img.floor),5.2,4.8,0,0,0,-P/2,0,0,1,0,1);
-  panel(photo(img.ceiling),5.2,4.8,0,3,0,P/2,0,0,1,0,1);
+  panel(side,deep,3,-2.6,1.5,mid,0,P/2,0,1,0,.94);
+  panel(side,deep,3,2.6,1.5,mid,0,-P/2,0,1,0,.94);
+  panel(photo(img.floor),5.2,deep,0,0,mid,-P/2,0,0,1,0,1);
+  ceiling();
+  bed(-1.4,1.85);
 
-  var frame=mat(0x2e2b27);
-  box(3.2,.07,.14,frame,.015,.77,-2.37);box(3.2,.07,.14,frame,.015,2.29,-2.37);
-  box(.07,1.55,.14,frame,-1.55,1.53,-2.37);box(.07,1.55,.14,frame,1.58,1.53,-2.37);
+  var frame=mat(0x2e2b27), fz=FRONT+.03;
+  box(3.2,.07,.14,frame,.015,.77,fz);box(3.2,.07,.14,frame,.015,2.29,fz);
+  box(.07,1.55,.14,frame,-1.55,1.53,fz);box(.07,1.55,.14,frame,1.58,1.53,fz);
 
-  /* السرير من صورتك */
-  var blanket=cut(img.back,780,497,270,55), pillow=cut(img.back,1040,480,110,40),
-      steel=cut(img.back,760,560,400,24), drawers=cut(img.back,800,592,330,58),
-      dark=mat(0x35332e), bx=-1.5, bz=1.9;
-  box(2.05,.3,.8,drawers,bx,.17,bz);
-  box(2.15,.1,.9,steel,bx,.4,bz);
-  box(2.08,.17,.84,blanket,bx,.53,bz);
-  var p=add(new T.Mesh(new T.SphereGeometry(.27,16,10),pillow),bx-.68,.66,bz);
-  p.scale.set(1,.32,1.25);
-  [-1.08,1.08].forEach(function(o){
-    [-.4,.4].forEach(function(q){box(.06,.85,.06,dark,bx+o,.43,bz+q)});
-    box(.05,.05,.86,dark,bx+o,.83,bz);
-  });
-
-  /* الإضاءة */
-  scene.add(new T.HemisphereLight(0xbdb3a2,0x1f1b17,.6));
-  var lamp=new T.PointLight(0xffd8a6,.55,7);lamp.position.set(0,2.5,0);scene.add(lamp);
+  scene.add(new T.HemisphereLight(0xbdb3a2,0x1f1b17,.65));
+  var lamp=new T.PointLight(0xffd8a6,.5,7);lamp.position.set(0,2.4,-.5);scene.add(lamp);
   var sun=new T.DirectionalLight(0xffdca6,1.1);
-  sun.position.set(2,5,-8);sun.castShadow=true;
+  sun.position.set(2,5,-9);sun.castShadow=true;
   sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.0005;sun.shadow.normalBias=.02;
-  var s=sun.shadow.camera;s.left=s.bottom=-6;s.right=s.top=6;s.far=20;
+  var s=sun.shadow.camera;s.left=s.bottom=-6;s.right=s.top=6;s.far=22;
   scene.add(sun);
 
-  /* كثبان الرمل */
   function height(x,z){
-    var k=Math.min(1,Math.max(0,(-z-8.5)/30));
+    var k=Math.min(1,Math.max(0,(-z-10)/32));
     var n=noise(x*.035+noise(z*.05,x*.02),z*.055);
     return -.9+noise(x*.3,z*.3)*.25+k*(Math.pow(1-Math.abs(2*n-1),2)*8+noise(x*.1,z*.1)*1.2);
   }
   var ripple=canvas(256,256,function(x){
     var d=x.createImageData(256,256);
     for(var j=0;j<256;j++)for(var i=0;i<256;i++){
-      var v=128+55*Math.sin(j/256*P*16+Math.sin(i/256*P*4)*3)+Math.random()*35,k=(j*256+i)*4;
+      var v=128+40*Math.sin(j/256*P*16+Math.sin(i/256*P*4)*3)+Math.random()*40,k=(j*256+i)*4;
       d.data[k]=d.data[k+1]=d.data[k+2]=v;d.data[k+3]=255;
     }
     x.putImageData(d,0,0);
   });
-  var rn=normalMap(ripple,2);rn.wrapS=rn.wrapT=T.RepeatWrapping;rn.repeat.set(40,22);
+  var rn=normalMap(ripple,1.2);rn.wrapS=rn.wrapT=T.RepeatWrapping;rn.repeat.set(40,22);
   var geo=new T.PlaneGeometry(200,120,120,72);
-  geo.rotateX(-P/2);geo.translate(0,0,-62.5);
+  geo.rotateX(-P/2);geo.translate(0,0,-64);
   var v=geo.attributes.position;
   for(var i=0;i<v.count;i++) v.setY(i,height(v.getX(i),v.getZ(i)));
   geo.computeVertexNormals();
   var sm=mat(0xc99d66);sm.metalness=0;sm.roughness=1;sm.normalMap=rn;
   scene.add(new T.Mesh(geo,sm));
 
-  /* أشجار ميتة */
   var wood=new T.MeshLambertMaterial({color:0x3d2d20});
   function branch(parent,len,rad,level){
     var m=new T.Mesh(new T.CylinderGeometry(rad*.55,rad,len,5),wood);
@@ -181,12 +220,11 @@ function build(){
       m.add(j);branch(j,len*.65,rad*.5,level+1);
     }
   }
-  [[-3,-11],[4,-14],[-8,-22],[9,-28]].forEach(function(q){
+  [[-4,-14],[5,-17],[-9,-25],[10,-31]].forEach(function(q){
     var tree=new T.Group();tree.position.set(q[0],height(q[0],q[1])-.1,q[1]);
     branch(tree,2.2,.17,0);scene.add(tree);
   });
 
-  /* السماء والغيوم */
   sky=new T.ShaderMaterial({
     side:T.BackSide,uniforms:{t:{value:0}},
     vertexShader:'varying vec3 p;void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -204,7 +242,6 @@ function build(){
   });
   scene.add(new T.Mesh(new T.SphereGeometry(200,24,12),sky));
 
-  /* غبار ورمال متطايرة */
   function particles(n,w,h,d,x,y,z,size,opacity){
     var a=new Float32Array(n*3);
     for(var i=0;i<n;i++){
@@ -214,19 +251,50 @@ function build(){
     var pts=new T.Points(bg,new T.PointsMaterial({color:0xf2d5a5,size:size,transparent:true,opacity:opacity,depthWrite:false}));
     pts.position.set(x,y,z);scene.add(pts);return pts;
   }
-  sand=particles(400,60,4,30,0,-.8,-23,.08,.6);
-  dust=particles(80,3,2.4,3,0,.2,-.8,.01,.4);
+  sand=particles(400,60,4,30,0,-.8,-24,.08,.6);
+  dust=particles(80,3,2.4,3,0,.2,-1.2,.01,.4);
 
   renderer.shadowMap.needsUpdate=true;
   $('msg').textContent='';$('up').hidden=false;
   requestAnimationFrame(loop);
 }
 
+/* ---------- صوت الخطوات ---------- */
+var audio, sample;
+function startAudio(){
+  var A=window.AudioContext||window.webkitAudioContext;
+  if(!A)return;
+  audio=new A();
+  // إذا رفعت ملف step.mp3 يُستخدم بدل الصوت المصنوع
+  fetch('step.mp3').then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()})
+    .then(function(b){audio.decodeAudioData(b,function(s){sample=s})}).catch(function(){});
+}
+function footstep(){
+  if(!audio||!set.sound)return;
+  var now=audio.currentTime, out=audio.createGain();
+  out.gain.value=set.sound/100;out.connect(audio.destination);
+  var src=audio.createBufferSource();
+  if(sample){
+    src.buffer=sample;src.playbackRate.value=.92+Math.random()*.16;
+    src.connect(out);src.start();return;
+  }
+  var n=audio.sampleRate*.16|0, buf=audio.createBuffer(1,n,audio.sampleRate), d=buf.getChannelData(0);
+  for(var i=0;i<n;i++) d[i]=(Math.random()*2-1)*(Math.pow(1-i/n,7)+(i>n*.3?.25*Math.pow(1-i/n,4):0));
+  var f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=1100+Math.random()*600;
+  src.buffer=buf;src.connect(f);f.connect(out);src.start();
+  [[85,.6,.12],[310+Math.random()*60,.05,.22]].forEach(function(t){
+    var o=audio.createOscillator(), a=audio.createGain();
+    o.frequency.setValueAtTime(t[0],now);o.frequency.exponentialRampToValueAtTime(t[0]*.6,now+t[2]);
+    a.gain.setValueAtTime(t[1],now);a.gain.exponentialRampToValueAtTime(.001,now+t[2]);
+    o.connect(a);a.connect(out);o.start(now);o.stop(now+t[2]);
+  });
+}
+
 /* ---------- التحكم ---------- */
-var pos={x:-1.5,z:1.75}, yaw=0, pitch=-.05, rising=0, standing=false;
+var pos={x:-1.4,z:1.75}, yaw=0, pitch=-.08, rising=0, standing=false;
 var move={id:null,x:0,y:0}, look={id:null};
 $('up').onclick=function(){
-  this.hidden=true;rising=.001;
+  this.hidden=true;rising=.001;startAudio();
   var el=document.documentElement;
   if(el.requestFullscreen) el.requestFullscreen().then(function(){
     if(screen.orientation&&screen.orientation.lock) screen.orientation.lock('landscape').catch(function(){});
@@ -259,10 +327,10 @@ function release(e){
 addEventListener('pointerup',release);
 addEventListener('pointercancel',release);
 
-var last=0,step=0;
+var last=0,step=0,beat=0;
 function loop(ms){
   requestAnimationFrame(loop);
-  if(ms-last<31) return; // تثبيت على 30 إطاراً
+  if(ms-last<31) return;
   var dt=Math.min(.05,(ms-last)/1000);last=ms;
   var k=rising*rising*(3-2*rising);
   if(rising&&!standing){
@@ -271,11 +339,15 @@ function loop(ms){
     if(rising===1) standing=true;
   }
   var speed=(.7+set.stick/70)*dt,f=-move.y*speed,r=move.x*speed;
+  var ox=pos.x, oz=pos.z;
   pos.x=Math.max(-2.1,Math.min(2.1,pos.x-Math.sin(yaw)*f+Math.cos(yaw)*r));
-  pos.z=Math.max(-1.9,Math.min(2,pos.z-Math.cos(yaw)*f-Math.sin(yaw)*r));
-  if(standing&&pos.x<-.3&&pos.z>1.25) pos.z=1.25;
-  step+=Math.hypot(move.x,move.y)*dt*9;
-  camera.position.set(pos.x,1.15+.5*k+Math.sin(step)*.03,pos.z);
+  pos.z=Math.max(FRONT+.5,Math.min(2,pos.z-Math.cos(yaw)*f-Math.sin(yaw)*r));
+  if(standing&&pos.x<-.05&&pos.z>1.15) pos.z=1.15;
+  if(standing&&Math.hypot(pos.x-ox,pos.z-oz)>.005){
+    step+=Math.hypot(move.x,move.y)*dt*6.5;
+    if(Math.floor(step/P)!==beat){beat=Math.floor(step/P);footstep()}
+  }
+  camera.position.set(pos.x,1.15+.5*k-Math.abs(Math.sin(step))*.045,pos.z);
   camera.rotation.set(pitch,yaw,0);
 
   sky.uniforms.t.value=ms/1000;
