@@ -314,3 +314,73 @@ function breathe(inhale){
     burst('bandpass',inhale?1300:750,1.1,(fast?.14:.07)*(inhale?.8:1),0,len*.45,len);
   setTimeout(function(){breathe(!inhale)},(len+(inhale?.15:fast?.1:.7))*1000);
     }
+  /* ---------- التحكم ---------- */
+var pos={x:-1.4,z:1.75}, yaw=0, pitch=-.08, rising=0, standing=false;
+var move={id:null,x:0,y:0}, look={id:null};
+$('up').onclick=function(){
+  this.hidden=true;rising=.001;startAudio();
+  var el=document.documentElement;
+  if(el.requestFullscreen) el.requestFullscreen().then(function(){
+    if(screen.orientation&&screen.orientation.lock) screen.orientation.lock('landscape').catch(function(){});
+  }).catch(function(){});
+};
+function point(e){return portrait?{x:e.clientY,y:innerWidth-e.clientX}:{x:e.clientX,y:e.clientY}}
+renderer.domElement.addEventListener('pointerdown',function(e){
+  var p=point(e);
+  if(standing&&p.x<W/2&&move.id===null){
+    move={id:e.pointerId,x:0,y:0,sx:p.x,sy:p.y};
+    $('joy').hidden=false;$('joy').style.left=p.x+'px';$('joy').style.top=p.y+'px';
+  }else if(look.id===null) look={id:e.pointerId,x:p.x,y:p.y};
+});
+addEventListener('pointermove',function(e){
+  var p=point(e);
+  if(e.pointerId===move.id){
+    var dx=p.x-move.sx,dy=p.y-move.sy,d=Math.hypot(dx,dy),k=d>45?45/d:1;
+    move.x=dx*k/45;move.y=dy*k/45;
+    $('dot').style.transform='translate('+move.x*40+'px,'+move.y*40+'px)';
+  }else if(e.pointerId===look.id){
+    yaw-=(p.x-look.x)*.005;
+    pitch=Math.max(-1.2,Math.min(1.2,pitch-(p.y-look.y)*.005));
+    look.x=p.x;look.y=p.y;
+  }
+});
+function release(e){
+  if(e.pointerId===move.id){move={id:null,x:0,y:0};$('joy').hidden=true;$('dot').style.transform=''}
+  if(e.pointerId===look.id) look.id=null;
+}
+addEventListener('pointerup',release);
+addEventListener('pointercancel',release);
+
+var last=0,step=0,beat=0;
+function loop(ms){
+  requestAnimationFrame(loop);
+  if(ms-last<31) return;
+  var dt=Math.min(.05,(ms-last)/1000);last=ms;
+  var k=rising*rising*(3-2*rising);
+  if(rising&&!standing){
+    rising=Math.min(1,rising+dt/2.5);
+    pos.z=1.75-.8*k;
+    if(rising===1) standing=true;
+  }
+  var speed=(.7+set.stick/70)*dt,f=-move.y*speed,r=move.x*speed;
+  var ox=pos.x, oz=pos.z;
+  pos.x=Math.max(-2.1,Math.min(2.1,pos.x-Math.sin(yaw)*f+Math.cos(yaw)*r));
+  pos.z=Math.max(FRONT+.5,Math.min(2,pos.z-Math.cos(yaw)*f-Math.sin(yaw)*r));
+  if(standing&&pos.x<-.05&&pos.z>1.15) pos.z=1.15;
+  if(standing&&Math.hypot(pos.x-ox,pos.z-oz)>.005){
+    step+=Math.hypot(move.x,move.y)*dt*6.5;
+    if(Math.floor(step/P)!==beat){beat=Math.floor(step/P);footstep()}
+  }
+  camera.position.set(pos.x,1.15+.5*k-Math.abs(Math.sin(step))*.045,pos.z);
+  camera.rotation.set(pitch,yaw,0);
+
+  sky.uniforms.t.value=ms/1000;
+  sand.position.x=(ms/250%20)-10;
+  sand.material.opacity=.6*Math.sin((ms/250%20)/20*P);
+  dust.rotation.y=Math.sin(ms/9000)*.15;
+  renderer.render(scene,camera);
+}
+})();
+</script>
+</body>
+</html>
