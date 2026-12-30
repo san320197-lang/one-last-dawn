@@ -986,60 +986,169 @@ weather=function(sec,dt){
   }
 };
 /* ========== نهاية الإضافة ========== */
+/* ========== إضافة: شخص ثالث + ركض + لف حول السفينة ========== */
+/* غيّر الأسماء لأسماء ملفاتك في GitHub بالضبط (بنفس مجلد index.html) */
+var VID={idle:'idle.webm', walk:'walk.webm', run:'run.webm'};
+var CHAR_H=1.7;               /* طول الشخصية */
+var WALK=1.4, RUN=2.8;        /* السرعة خارج السفينة */
 
-/* ========== مشهد الخروج من المركبة ========== */
-var cine={t:-1,done:false,beat:0};
-function layer(css,text,tag){
-  var e=document.createElement(tag||'div');e.style.cssText='position:absolute;'+css;e.textContent=text||'';
-  e.hidden=true;g.appendChild(e);return e;
+var running=false, P0=null, hull, hero, doll, legs=[], card, clips={}, cur=null;
+
+/* أثر السفينة على الأرض */
+function inShip(x,z,m){
+  return (x>-2.7-m&&x<2.7+m&&z>-5.9-m&&z<2.5+m)||(x>2.35&&x<9.3+m&&z>-6.35-m&&z<-1.13+m);
 }
-var glare=layer('left:0;top:0;width:100%;height:100%;background:#fff1d6;pointer-events:none');
-var barTop=layer('left:0;top:0;width:100%;height:11%;background:#000;pointer-events:none');
-var barLow=layer('left:0;bottom:0;width:100%;height:11%;background:#000;pointer-events:none');
-var title=layer('left:0;width:100%;top:20%;text-align:center;direction:rtl;color:#fff4df;font:34px Tahoma;text-shadow:0 2px 12px #3a1c08;pointer-events:none','فجر أخير واحد');
-var skip=layer('right:16px;bottom:2%;padding:4px 18px;border-radius:20px;border:1px solid #cbbfa8;background:transparent;color:#f3eadb;font:14px Tahoma','تخطي','button');
-var parts=[glare,barTop,barLow,title,skip];
-function endCine(){
-  cine.t=-1;cine.done=true;
-  parts.forEach(function(e){e.hidden=true});
-  pos.x=8.15;pos.z=5.5;high=floorAt(pos.x,pos.z);
-  yaw=0;pitch=.1;step=0;stopMove();look={id:null};
-}
-skip.onclick=endCine;
-function mix(a,b,from,to,t){return a+(b-a)*smooth((t-from)/(to-from))}
-
-var beforeCine=weather;
-weather=function(sec,dt){
-  beforeCine(sec,dt);
-  if(cine.t<0){
-    if(cine.done||!standing||hatch.t<.9||pos.x<7||pos.z<-1.25)return;
-    cine.t=0;cine.beat=0;
-    parts.forEach(function(e){e.hidden=false});
-  }
-  var t=cine.t+=dt;
-  pos.x=8.15;pos.z=5.5;high=floorAt(pos.x,pos.z);
-  stopMove();act.hidden=true;hint.hidden=true;
-
-  /* الوهج: العين تتعود على ضوء الصحراء */
-  glare.style.opacity=t<.5?t*2:1-smooth((t-.5)/2.2);
-
-  /* النزول على المنحدر */
-  var z=mix(-1.2,5.5,2,6.5,t), walking=t>2&&t<6.5;
-  var bob=walking?Math.abs(Math.sin((t-2)*5.5)):0;
-  if(walking){
-    var b=Math.floor((t-2)*5.5/P);
-    if(b!==cine.beat){cine.beat=b;footstep()}
-  }
-  camera.position.set(8.15,gy(8.15,z)+1.65-bob*.05,z);
-
-  /* النظر: الأرض ثم الأهرامات ثم السفينة المدفونة */
-  var y=P, p=mix(-.35,-.05,1.5,6.5,t);
-  if(t>6.5){y=mix(P,2.7,6.5,8.5,t);p=mix(-.05,.09,6.5,8.5,t)}
-  if(t>10){y=mix(2.7,P*2,10,13.5,t);p=mix(.09,.1,10,13.5,t)}
-  camera.rotation.set(p,y,0);
-  title.style.opacity=smooth((t-7.5)/1)*(1-smooth((t-10)/.8));
-  if(t>14.5)endCine();
+isOut=function(x,z){return !inShip(x,z,0)};
+var baseGy=gy;
+gy=function(x,z){return z>=-1.2?baseGy(x,z):-.7+noise(x*.2,z*.2)*.1};
+var baseFree=free;
+free=function(x,z){
+  if(x>7.7&&x<8.6&&z>-1.55&&z<=0) return baseFree(x,z);
+  if(isOut(x,z)) return x>-18&&x<26&&z>-24&&z<30&&!inShip(x,z,.35);
+  return baseFree(x,z);
 };
+
+/* هيكل السفينة من الخارج (لا يظهر من الداخل) */
+function buildHull(){
+  hull=new T.Group();hull.visible=false;scene.add(hull);
+  var m=metal(0x6a6b62), d=metal(0x2c2d29), glass=metal(0x16252d);
+  function wall(mt,w,h,x,y,z,rx,ry){put(hull,new T.PlaneGeometry(w,h),mt,x,y,z).rotation.set(rx,ry,0)}
+  /* المقصورة */
+  wall(m,8.4,4.05,-2.7,1.33,-1.7,0,-P/2);
+  wall(m,5.4,4.05,0,1.33,2.5,0,0);
+  wall(m,5.4,4.05,0,1.33,-5.9,0,P);
+  wall(m,3.65,4.05,2.7,1.33,.68,0,P/2);
+  wall(d,5.4,8.4,0,3.36,-1.7,-P/2,0);
+  /* غرفة القيادة مع فتحة الباب */
+  wall(m,6.6,3.9,6,1.25,-6.35,0,P);
+  wall(m,.45,3.9,2.7,1.25,-6.12,0,-P/2);
+  wall(m,5.2,3.9,9.3,1.25,-3.74,0,P/2);
+  wall(m,4.95,3.9,5.175,1.25,-1.13,0,0);
+  wall(m,.65,3.9,8.975,1.25,-1.13,0,0);
+  wall(m,1,1.9,8.15,.25,-1.13,0,0);
+  wall(m,1,.2,8.15,3.1,-1.13,0,0);
+  wall(d,6.6,5.22,6,3.2,-3.74,-P/2,0);
+  /* نوافذ */
+  [4,5.75,7.5].forEach(function(x){wall(glass,1.5,1.1,x,1.7,-6.36,0,P)});
+  [-3.5,-1,1].forEach(function(z){wall(glass,.8,.5,-2.71,1.8,z,0,-P/2)});
+  /* رمل يغطي الفراغ بجانب السفينة */
+  var xs=[],x;for(x=-60;x<=80;x+=2)xs.push(x);
+  scene.add(grid(xs,3,function(x,j){var z=-6+j*2.4;return [x,gy(x,z-.001),z]},null,sandMat()));
+}
+
+/* الشخصية: فيديو شفاف، وإذا لم يُحمّل يظهر مجسم مؤقت */
+function buildHero(){
+  hero=new T.Group();hero.visible=false;scene.add(hero);
+  doll=new T.Group();hero.add(doll);
+  var suit=new T.MeshLambertMaterial({color:0x8a8578});
+  cube(doll,.42,.62,.24,suit,0,1.05,0);
+  put(doll,new T.SphereGeometry(.17,12,10),suit,0,1.53,0);
+  [-.11,.11].forEach(function(x){
+    var l=new T.Group();l.position.set(x,.75,0);doll.add(l);
+    cube(l,.16,.75,.18,suit,0,-.37,0);legs.push(l);
+  });
+  card=new T.Mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({transparent:true,alphaTest:.1,fog:false}));
+  card.visible=false;hero.add(card);
+  Object.keys(VID).forEach(function(k){
+    var v=document.createElement('video');
+    v.muted=v.loop=v.playsInline=true;v.preload='auto';v.src=VID[k];
+    v.addEventListener('loadeddata',function(){
+      var t=new T.VideoTexture(v);t.encoding=T.sRGBEncoding;t.minFilter=T.LinearFilter;
+      clips[k]={v:v,t:t};
+    });
+    v.load();
+    /* تشغيل أولي مع ضغطة "انهض" */
+    $('up').addEventListener('click',function(){var p=v.play();if(p)p.catch(function(){})});
+  });
+}
+function animate(state){
+  var c=clips[state]||clips.walk||clips.idle;
+  card.visible=!!c;doll.visible=!c;
+  if(!c){
+    var a=state==='idle'?0:Math.sin(step)*(state==='run'?.8:.5);
+    legs[0].rotation.x=a;legs[1].rotation.x=-a;return;
+  }
+  if(cur!==c){
+    if(cur)cur.v.pause();
+    cur=c;card.material.map=c.t;card.material.needsUpdate=true;
+  }
+  var still=state==='idle'&&!clips.idle;
+  if(still){if(!c.v.paused)c.v.pause()}
+  else if(c.v.paused){var p=c.v.play();if(p)p.catch(function(){})}
+  card.scale.set(CHAR_H*(c.v.videoWidth/c.v.videoHeight||.6),CHAR_H,1);
+  card.position.y=CHAR_H/2;
+}
+
+/* زر الركض */
+var runBtn=document.createElement('button');
+runBtn.textContent='ركض';runBtn.hidden=true;
+runBtn.style.cssText='position:absolute;right:22px;bottom:22%;width:66px;height:66px;border-radius:50%;border:1px solid #cbbfa8;background:rgba(0,0,0,.55);color:#f3eadb;font:16px Tahoma';
+g.appendChild(runBtn);
+runBtn.onclick=function(){
+  running=!running;
+  runBtn.style.background=running?'rgba(201,138,60,.85)':'rgba(0,0,0,.55)';
+};
+
+/* ضغط الأزرار يعمل أيضاً من منظور الشخص الثالث */
+tap=function(p){
+  ray.setFromCamera({x:p.x/W*2-1,y:1-p.y/H*2},camera);
+  var h=ray.intersectObjects(hits)[0];
+  if(!h||h.distance>(isOut(pos.x,pos.z)?6.5:2.6))return;
+  var d=h.object.userData, o=d.owner;
+  o.open=!o.open;paint(o);hiss();
+  d.cap.position.z=-.025;setTimeout(function(){d.cap.position.z=0},160);
+};
+
+var baseCockpit=cockpit;
+cockpit=function(a,b,c){
+  baseCockpit(a,b,c);
+  /* إخفاء الكثيب الذي كان يدفن السفينة */
+  outdoor.children.forEach(function(o){if(o.isMesh&&o.geometry.type!=='BoxGeometry')o.visible=false});
+  buildHull();buildHero();
+};
+
+var baseWeather=weather;
+weather=function(sec,dt){
+  baseWeather(sec,dt);
+  if(!hull)return;
+  var out=standing&&!sitting&&isOut(pos.x,pos.z);
+  outdoor.visible=hull.visible=hero.visible=out;
+  runBtn.hidden=!out;
+  veils.forEach(function(q,i){q.m.visible=!out&&i<3});
+  if(!out){P0=null;if(cur)cur.v.pause();return}
+  extSun.intensity=.95;scene.fog.far=Math.max(scene.fog.far,160);
+
+  /* الحركة */
+  if(P0){pos.x=P0.x;pos.z=P0.z}
+  var mag=Math.min(1,Math.hypot(move.x,move.y)), moving=mag>.08;
+  if(moving){
+    var sp=(running?RUN:WALK)*dt, f=-move.y*sp, r=move.x*sp;
+    var nx=pos.x-Math.sin(yaw)*f+Math.cos(yaw)*r, nz=pos.z-Math.cos(yaw)*f-Math.sin(yaw)*r;
+    if(canGo(nx,pos.z))pos.x=nx;
+    if(canGo(pos.x,nz))pos.z=nz;
+    if(running)step+=dt*4;
+  }
+  P0={x:pos.x,z:pos.z};
+
+  var py=floorAt(pos.x,pos.z);
+  hero.position.set(pos.x,py-.03,pos.z);
+  hero.rotation.y=yaw;
+  animate(moving?(running?'run':'walk'):'idle');
+
+  /* الكاميرا خلف الشخصية، وتقترب إذا اصطدمت بالسفينة */
+  var tilt=clamp(pitch-.12,-.8,.35), dist=3.2, cx, cz;
+  do{
+    cx=pos.x+Math.sin(yaw)*dist*Math.cos(tilt);
+    cz=pos.z+Math.cos(yaw)*dist*Math.cos(tilt);
+    dist-=.2;
+  }while(dist>.8&&inShip(cx,cz,.15));
+  var cy=Math.max(py+1.5-Math.sin(tilt)*3.2, floorAt(cx,cz)+.3);
+  camera.position.set(cx,cy,cz);
+  camera.rotation.set(tilt,yaw,0);
+};
+/* ========== نهاية الإضافة ========== */
+
+
 /* ========== نهاية المشهد ========== */
 
 /* ========== رمل واقعي + مشي ثقيل + باب AIRLOCK ========== */
